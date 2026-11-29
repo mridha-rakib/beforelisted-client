@@ -16,17 +16,16 @@ export default function SettingsPage() {
   const dispatch = useDispatch<AppDispatch>();
   const accessToken = useSelector((state: RootState) => state.auth.accessToken);
   const agentSubscription = useSelector((state: RootState) => {
-    const profileSubscription =
-      state.agentProfile.profile?.emailSubscriptionEnabled ??
-      state.auth.agentProfile?.emailSubscriptionEnabled;
+    const profile = state.agentProfile.profile ?? state.auth.agentProfile;
+    const profileSubscription = profile
+      ? profile.emailSubscriptionEnabled !== false
+      : undefined;
 
     return typeof profileSubscription === "boolean"
       ? profileSubscription
       : state.auth.user?.emailSubscriptionEnabled;
   });
-  const [subscribed, setSubscribed] = useState<boolean | null>(
-    typeof agentSubscription === "boolean" ? agentSubscription : null,
-  );
+  const subscribed = typeof agentSubscription === "boolean" ? agentSubscription : null;
   const [isLoadingSubscription, setIsLoadingSubscription] = useState(
     typeof agentSubscription !== "boolean",
   );
@@ -38,13 +37,6 @@ export default function SettingsPage() {
   const [requestsError, setRequestsError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeof agentSubscription === "boolean") {
-      setSubscribed(agentSubscription);
-      setIsLoadingSubscription(false);
-    }
-  }, [agentSubscription]);
-
-  useEffect(() => {
     if (!accessToken) return;
 
     let isCurrent = true;
@@ -54,10 +46,7 @@ export default function SettingsPage() {
       setIsLoadingSubscription(true);
 
       try {
-        const profile = await dispatch(fetchAgentProfile()).unwrap();
-        if (!isCurrent) return;
-
-        setSubscribed(profile.emailSubscriptionEnabled !== false);
+        await dispatch(fetchAgentProfile()).unwrap();
       } catch (err) {
         if (!isCurrent) return;
 
@@ -194,7 +183,6 @@ export default function SettingsPage() {
         typeof data?.data?.emailSubscriptionEnabled === "boolean"
           ? data.data.emailSubscriptionEnabled
           : !subscribed;
-      setSubscribed(isEnabled);
       dispatch(
         updateAgentProfile({
           emailSubscriptionEnabled: isEnabled,

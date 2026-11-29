@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, type ReactNode } from "react";
+import { useHydrated } from "@/hooks/useHydrated";
 import { usePathname, useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -19,7 +20,7 @@ export default function Navbar() {
   const auth = useSelector(selectAuth);
   const isAuthed = useSelector(selectIsAuthed);
   const sessionReady = useSelector(selectSessionReady);
-  const [isClient, setIsClient] = useState(false);
+  const isClient = useHydrated();
   const [menuOpen, setMenuOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeItem, setActiveItem] = useState("Home");
@@ -211,10 +212,6 @@ export default function Navbar() {
   };
 
   // Close drawer when clicking outside
-  useEffect(() => {
-    setIsClient(true);
-  }, []);
-
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (

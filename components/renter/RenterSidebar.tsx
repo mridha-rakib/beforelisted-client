@@ -18,7 +18,13 @@ import { clearServerAuthSession } from "@/lib/authSession";
 import { logout } from "@/store/slices/authSlice";
 import type { AppDispatch, RootState } from "@/store/store";
 
-export default function AgentSidebar({ open }: { open?: boolean }) {
+export default function RenterSidebar({
+  open,
+  onNavigate,
+}: {
+  open?: boolean;
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
   const [active, setActive] = useState(pathname);
   const router = useRouter();
@@ -76,6 +82,7 @@ export default function AgentSidebar({ open }: { open?: boolean }) {
   ];
 
   const handleLogout = async () => {
+    onNavigate?.();
     try {
       await clearServerAuthSession(accessToken);
     } catch (err) {
@@ -117,7 +124,10 @@ export default function AgentSidebar({ open }: { open?: boolean }) {
                   <Link
                     key={item.name}
                     href={item.href}
-                    onClick={() => setActive(item.href)}
+                    onClick={() => {
+                      setActive(item.href);
+                      onNavigate?.();
+                    }}
                     className={`flex items-center gap-3 px-4 py-4 rounded-2xl border ${
                       active === item.href
                         ? "bg-blue-600 text-white border-blue-600"

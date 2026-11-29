@@ -48,6 +48,7 @@ export interface ApiAgentRequest {
   guarantorRequired?: Record<string, boolean>;
   shareConsent?: boolean;
   scope?: string;
+  persistedScope?: string;
   /** The scope when the current agent matched this request, if applicable. */
   scopeAtMatch?: "Upcoming" | "All Market" | null;
   matchedRenterUpdatedAt?: string | null;

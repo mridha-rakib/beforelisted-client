@@ -292,11 +292,9 @@ export default function RenterMatchDetailsPage() {
     preferences,
     guarantorList,
     locations,
-    movingDateRange?.earliest,
-    movingDateRange?.latest,
+    movingDateRange,
     petPolicyList,
-    priceRange?.max,
-    priceRange?.min,
+    priceRange,
     unitFeaturesList,
     bathrooms,
   ]);
@@ -413,10 +411,10 @@ export default function RenterMatchDetailsPage() {
               <p className="text-gray-600 text-sm">No agents matched yet.</p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                {request.matchedAgents.map((agent) => (
+                {request.matchedAgents.map((agent, index) => (
                   <AgentContactCard
                     key={
-                      agent._id || agent.userId || agent.email || Math.random()
+                      agent._id || agent.userId || agent.email || `agent-${index}`
                     }
                     agent={{
                       image: agent.profileImageUrl,

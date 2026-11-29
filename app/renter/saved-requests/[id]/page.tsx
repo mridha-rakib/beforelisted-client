@@ -102,9 +102,7 @@ export default function EditPreMarketListingPage() {
   const [preferences, setPreferences] = useState<string[]>(
     defaultPreferencesList,
   );
-  const [locations, setLocations] = useState<
-    { borough?: string; neighborhoods?: string[] }[]
-  >([]);
+  const locations = preferenceLocations;
 
   // Share + Subject Market Scope
   const [shareConsent, setShareConsent] = useState(false);
@@ -116,10 +114,6 @@ export default function EditPreMarketListingPage() {
   const [marketScopeSwitchLocked, setMarketScopeSwitchLocked] = useState(false);
   const [marketScopeSwitchLockedReason, setMarketScopeSwitchLockedReason] =
     useState(MARKET_SCOPE_SWITCH_LOCKED_MESSAGE);
-
-  useEffect(() => {
-    setLocations(preferenceLocations);
-  }, [preferenceLocations]);
 
   // Fetch request details
   useEffect(() => {
@@ -176,7 +170,6 @@ export default function EditPreMarketListingPage() {
             : defaultPreferencesList;
         setPreferences(apiPreferences);
         const nextLocations = req.locations ?? [];
-        setLocations(nextLocations);
         dispatch(
           setPreferenceLocations(
             nextLocations as {

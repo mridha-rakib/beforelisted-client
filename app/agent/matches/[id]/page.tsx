@@ -14,6 +14,11 @@ import {
 import RenterPreferenceView from "@/components/RenterPreferenceView";
 import OpportunityDetailsTextarea from "@/components/agent/OpportunityDetailsTextarea";
 import { RootState } from "@/store/store";
+import { BROKER_FEE_OPTIONS, BROKER_FEE_REQUIRED_MESSAGE, isBrokerFeeSelectionMissing } from "@/lib/brokerFee";
+import {
+  isRegistrationAcknowledgmentMissing,
+  REGISTRATION_ACKNOWLEDGMENT_REQUIRED_MESSAGE,
+} from "@/lib/registrationAcknowledgment";
 import { isUpcomingScope } from "@/lib/scope";
 import {
   API_BASE_URL,
@@ -25,6 +30,7 @@ import {
 } from "../utils";
 import {
   getAgentRequestHref,
+  isCurrentAgentRegisteredForRequest,
   matchesAgentFilters,
   readStoredAgentListState,
 } from "../../requestNavigation";
@@ -131,6 +137,7 @@ export default function AgentMatchDetailsPage() {
   } | null>(null);
   const [isOpportunityOpen, setIsOpportunityOpen] = useState(false);
   const [opportunityDetails, setOpportunityDetails] = useState("");
+  const [brokerFee, setBrokerFee] = useState("");
   const [addOpportunityKind, setAddOpportunityKind] = useState<
     "renter" | "owner"
   >("renter");
@@ -516,12 +523,10 @@ export default function AgentMatchDetailsPage() {
     bedrooms,
     guarantorList,
     locations,
-    movingDateRange?.earliest,
-    movingDateRange?.latest,
+    movingDateRange,
     petPolicyList,
     preferences,
-    priceRange?.max,
-    priceRange?.min,
+    priceRange,
     unitFeaturesList,
     bathrooms,
   ]);
@@ -638,6 +643,11 @@ export default function AgentMatchDetailsPage() {
   const hasRiskyOpportunityDetails =
     hasRiskyOpportunityDetailsWording(opportunityDetails);
 
+  const isAcknowledgmentMissing = isRegistrationAcknowledgmentMissing(
+    isCurrentAgentRegisteredForRequest(request?.raw, currentAgentId),
+    request?.registrationDisclosureConfirmed,
+  );
+
   const handleSendAdditionalOpportunity = async () => {
     const isOwnerAdd = addOpportunityKind === "owner";
     if (
@@ -645,6 +655,15 @@ export default function AgentMatchDetailsPage() {
       (isOwnerAdd ? !canAddOpportunityOwner : !canAddOpportunityRenter) ||
       isSubmittingOpportunity
     ) {
+      return;
+    }
+
+    if (isAcknowledgmentMissing) {
+      setStatusMessage({ type: "error", message: REGISTRATION_ACKNOWLEDGMENT_REQUIRED_MESSAGE });
+      return;
+    }
+    if (isBrokerFeeSelectionMissing(brokerFee)) {
+      setStatusMessage({ type: "error", message: BROKER_FEE_REQUIRED_MESSAGE });
       return;
     }
 
@@ -678,6 +697,7 @@ export default function AgentMatchDetailsPage() {
             representation_type: isOwnerAdd
               ? "owner_representation"
               : "renter_representation",
+            brokerFee,
             additionalOpportunity: !hasRequestChangedSinceLastMatch,
             ...(normalizedOpportunityDetails
               ? { opportunityDetails: normalizedOpportunityDetails }
@@ -715,6 +735,7 @@ export default function AgentMatchDetailsPage() {
 
       setIsOpportunityOpen(false);
       setOpportunityDetails("");
+      setBrokerFee("");
       setStatusMessage({
         type: "success",
         message: data?.message || "Additional opportunity sent.",
@@ -904,8 +925,13 @@ export default function AgentMatchDetailsPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    if (isAcknowledgmentMissing) {
+                      setStatusMessage({ type: "error", message: REGISTRATION_ACKNOWLEDGMENT_REQUIRED_MESSAGE });
+                      return;
+                    }
                     setStatusMessage(null);
                     setOpportunityDetails("");
+      setBrokerFee("");
                     setAddOpportunityKind("owner");
                     setIsOpportunityOpen(true);
                   }}
@@ -921,8 +947,13 @@ export default function AgentMatchDetailsPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    if (isAcknowledgmentMissing) {
+                      setStatusMessage({ type: "error", message: REGISTRATION_ACKNOWLEDGMENT_REQUIRED_MESSAGE });
+                      return;
+                    }
                     setStatusMessage(null);
                     setOpportunityDetails("");
+      setBrokerFee("");
                     setAddOpportunityKind("renter");
                     setIsOpportunityOpen(true);
                   }}
@@ -1016,6 +1047,13 @@ export default function AgentMatchDetailsPage() {
                 </span>
               </div>
             </div>
+            <label className="mt-4 block text-sm font-semibold text-gray-800">
+              Broker Fee
+              <select value={brokerFee} onChange={(event) => setBrokerFee(event.target.value)} className="mt-2 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-normal text-gray-800">
+                <option value="">Select Broker Fee</option>
+                {BROKER_FEE_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+              </select>
+            </label>
             {hasRiskyOpportunityDetails ? (
               <p className="mt-2 text-xs leading-5 text-red-600">
                 {OPPORTUNITY_DETAILS_RISKY_WORDING_MESSAGE}
@@ -1027,6 +1065,7 @@ export default function AgentMatchDetailsPage() {
                 onClick={() => {
                   setIsOpportunityOpen(false);
                   setOpportunityDetails("");
+      setBrokerFee("");
                 }}
                 className="rounded-lg bg-gray-100 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-200"
               >
@@ -1035,7 +1074,7 @@ export default function AgentMatchDetailsPage() {
               <button
                 type="button"
                 onClick={handleSendAdditionalOpportunity}
-                disabled={hasRiskyOpportunityDetails || isSubmittingOpportunity}
+                disabled={isBrokerFeeSelectionMissing(brokerFee) || hasRiskyOpportunityDetails || isSubmittingOpportunity}
                 className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isSubmittingOpportunity ? "Sending..." : "Confirm & Send"}

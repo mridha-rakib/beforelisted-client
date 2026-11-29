@@ -110,7 +110,10 @@ export default function AgentLayout({
                 </button>
               </div>
 
-              <AgentSidebar open={true} />
+              <AgentSidebar
+                open={true}
+                onNavigate={() => setSidebarOpen(false)}
+              />
             </div>
           </div>
         )}

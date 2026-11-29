@@ -5,7 +5,9 @@ import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ChevronDown, Eye, EyeOff, UsersRound } from "lucide-react";
-import { getSavedReferralCode, saveReferralCode } from "@/lib/referralCode";
+import { useReferralCode } from "@/hooks/useReferralCode";
+import { isValidRegistrationPhone } from "@/lib/registrationPhone";
+import { isValidRenterRegistrationName } from "@/lib/registrationName";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
 const INACTIVE_REGISTRATION_LINK_CODE = "REGISTRATION_LINK_INACTIVE";
@@ -34,7 +36,7 @@ type ApiResponsePayload = {
   message?: string;
   errorCode?: string;
   errors?: ApiErrorDetail[];
-  data?: ReferralDisplay;
+  data?: ReferralDisplay & { verificationEmailConfirmed?: boolean };
 };
 
 const isApiResponsePayload = (value: unknown): value is ApiResponsePayload =>
@@ -71,9 +73,7 @@ export default function SignupForm({ role }: { role: SignupRole }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const referralFromUrl = searchParams.get("ref");
-  const [savedReferralCode, setSavedReferralCode] = useState<string | null>(
-    null,
-  );
+  const savedReferralCode = useReferralCode(referralFromUrl);
   const [agree, setAgree] = useState(false);
   const [buyerSpecialistNeeded, setBuyerSpecialistNeeded] = useState(false);
   const [purchaseTimeline, setPurchaseTimeline] = useState("");
@@ -84,8 +84,13 @@ export default function SignupForm({ role }: { role: SignupRole }) {
     message: string;
   } | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [referralDisplay, setReferralDisplay] =
-    useState<ReferralDisplay | null>(null);
+  const [referralResult, setReferralResult] = useState<{
+    code: string;
+    display: ReferralDisplay;
+  } | null>(null);
+  const referralDisplay = referralResult?.code === savedReferralCode
+    ? referralResult.display
+    : null;
   const [formData, setFormData] = useState({
     fullName: "",
     phoneNumber: "",
@@ -119,27 +124,8 @@ export default function SignupForm({ role }: { role: SignupRole }) {
     : isRenterFormIncomplete;
 
   useEffect(() => {
-    const nextSaved = referralFromUrl
-      ? saveReferralCode(referralFromUrl)
-      : getSavedReferralCode();
-    setSavedReferralCode(nextSaved);
-  }, [referralFromUrl]);
-
-  useEffect(() => {
     if (!isRenter) return;
-    const referralCode = referralFromUrl || savedReferralCode;
-    setReferralDisplay(null);
-    if (!referralCode) return;
-
-    setFormData((prev) => ({
-      ...prev,
-      referralCode: prev.referralCode || referralCode,
-    }));
-  }, [isRenter, referralFromUrl, savedReferralCode]);
-
-  useEffect(() => {
-    if (!isRenter) return;
-    const referralCode = referralFromUrl || savedReferralCode;
+    const referralCode = savedReferralCode;
     if (!referralCode) return;
 
     const controller = new AbortController();
@@ -158,6 +144,8 @@ export default function SignupForm({ role }: { role: SignupRole }) {
           data?: ReferralDisplay;
         };
 
+        if (controller.signal.aborted) return;
+
         if (
           !response.ok &&
           data?.errorCode === INACTIVE_REGISTRATION_LINK_CODE
@@ -166,7 +154,7 @@ export default function SignupForm({ role }: { role: SignupRole }) {
         }
 
         if (response.ok && data?.data) {
-          setReferralDisplay(data.data);
+          setReferralResult({ code: referralCode, display: data.data });
         }
       } catch {
         if (controller.signal.aborted) return;
@@ -176,10 +164,10 @@ export default function SignupForm({ role }: { role: SignupRole }) {
     void verifyRegistrationLink();
 
     return () => controller.abort();
-  }, [isRenter, referralFromUrl, router, savedReferralCode]);
+  }, [isRenter, router, savedReferralCode]);
 
   const signinHref = (() => {
-    const referralCode = referralFromUrl || savedReferralCode;
+    const referralCode = savedReferralCode;
     if (!referralCode) return "/signin";
     return `/signin?ref=${encodeURIComponent(referralCode)}`;
   })();
@@ -207,11 +195,16 @@ export default function SignupForm({ role }: { role: SignupRole }) {
     const trimmedFullName = formData.fullName.trim();
     const hasFullNameSpace = /\s+/.test(trimmedFullName);
 
-    if (!trimmedFullName || !hasFullNameSpace) {
+    if (isRenter ? !isValidRenterRegistrationName(formData.fullName) : !trimmedFullName || !hasFullNameSpace) {
       setStatusMessage({
         type: "error",
         message: "Please enter your full name.",
       });
+      return;
+    }
+
+    if (isRenter && !isValidRegistrationPhone(formData.phoneNumber)) {
+      setStatusMessage({ type: "error", message: "Please enter a valid phone number." });
       return;
     }
 
@@ -302,7 +295,7 @@ export default function SignupForm({ role }: { role: SignupRole }) {
         },
       };
 
-      const referralCode = formData.referralCode.trim();
+      const referralCode = formData.referralCode.trim() || savedReferralCode;
       if (referralCode) {
         renterPayload.referralCode = referralCode;
       }
@@ -345,7 +338,8 @@ export default function SignupForm({ role }: { role: SignupRole }) {
         type: "success",
         message: data.message || "Renter registered successfully.",
       });
-      router.push(`/otp-verify?email=${encodeURIComponent(email)}`);
+      const deliveryNotice = data.data?.verificationEmailConfirmed === false ? "&delivery=failed" : "";
+      router.push(`/otp-verify?email=${encodeURIComponent(email)}${deliveryNotice}`);
     } catch (error) {
       const message =
         error instanceof Error
@@ -425,7 +419,7 @@ export default function SignupForm({ role }: { role: SignupRole }) {
             </p>
           )}
           <p className="mt-2 text-base font-semibold text-action">
-            Take Less Than 2 Minutes To Complete
+            Takes Less Than 2 Minutes To Complete
           </p>
           <div className="mt-3 flex justify-center">
             <span className="inline-flex items-center rounded-full border border-[#CFE1FF] bg-blue-400 px-4 py-1 text-xs font-semibold text-white sm:text-sm">
@@ -562,7 +556,7 @@ export default function SignupForm({ role }: { role: SignupRole }) {
                 className="mt-0.5 h-4 w-4 accent-action"
               />
               <span>
-                I would like to know more about upcoming sales service.
+                I would like to know more about <strong>Upcoming Sales</strong> service.
                 {" "}(Optional, Separate service, your agent will be in touch).
               </span>
             </label>

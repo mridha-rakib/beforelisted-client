@@ -35,6 +35,7 @@ export interface ApiAgentMatch {
   guarantorRequired?: Record<string, boolean>;
   shareConsent?: boolean;
   scope?: string;
+  persistedScope?: string;
   /** Immutable snapshot captured when this agent matched the request. */
   scopeAtMatch?: "Upcoming" | "All Market" | null;
   matchedRenterUpdatedAt?: string | null;

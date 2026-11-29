@@ -92,8 +92,9 @@ export default function UnmatchRequestDialog({
 
           <div className="overflow-y-auto px-5 py-5 sm:px-8 sm:py-8">
             <p className="text-sm text-gray-700 sm:text-base">
-              Once unmatched, this request returns to All-Market status. You can
-              reshare it to pair with a new agent.
+              All owner and renter matches for this request will end. The
+              request will return to All Market in your Renter Requests tab.
+              Sharing follows the renter’s consent and registration acknowledgment.
             </p>
           </div>
 

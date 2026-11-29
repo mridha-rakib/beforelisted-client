@@ -16,6 +16,11 @@
 
 export type AgentVisibleScope = "Upcoming" | "All Market" | "Upcoming (M)";
 
+/** A successful match changes the All Market label for either representation. */
+export function scopeAfterMatch(scope: string): string {
+  return scope.trim() === "All Market" ? "Upcoming (M)" : scope;
+}
+
 export function isUpcomingScope(
   scope: string | undefined | null,
 ): boolean {

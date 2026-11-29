@@ -105,7 +105,10 @@ export default function RenterLayout({
                 </button>
               </div>
 
-              <RenterSidebar open={true} />
+              <RenterSidebar
+                open={true}
+                onNavigate={() => setSidebarOpen(false)}
+              />
             </div>
           </div>
         )}

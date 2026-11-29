@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useHydrated } from "@/hooks/useHydrated";
 import { useEffect, useMemo, useState } from "react";
 import { Eye, ChevronLeft, ChevronRight, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -12,6 +13,7 @@ import ArchiveRequestDialog, {
 } from "@/components/agent/ArchiveRequestDialog";
 import RequestUpdateDialog from "@/components/agent/RequestUpdateDialog";
 import UnmatchRequestDialog from "@/components/agent/UnmatchRequestDialog";
+import ShareNotesDialog from "@/components/agent/ShareNotesDialog";
 import { RootState } from "@/store/store";
 import {
   API_BASE_URL,
@@ -301,24 +303,33 @@ const readStoredListState = () => {
 };
 
 export default function AgentMatchesPage() {
+  const hydrated = useHydrated();
+  return hydrated ? <AgentMatchesPageContent /> : <div className="p-8 text-center">Loading...</div>;
+}
+
+function AgentMatchesPageContent() {
   const router = useRouter();
   const accessToken = useSelector((state: RootState) => state.auth.accessToken);
   const currentAgentId = useSelector(
     (state: RootState) => state.auth.user?._id,
   );
 
+  const [initialState] = useState(() => ({
+    ...readStoredListState(),
+    filters: readStoredFilters(),
+  }));
   const [requests, setRequests] = useState<NormalizedAgentMatch[]>([]);
-  const [filters, setFilters] = useState<FilterType>(defaultFilters);
+  const [filters, setFilters] = useState<FilterType>(initialState.filters);
   const [matchSearchFilters, setMatchSearchFilters] =
-    useState<FilterType | null>(null);
-  const [isMatchResultsMode, setIsMatchResultsMode] = useState(false);
+    useState<FilterType | null>(initialState.matchSearchFilters);
+  const [isMatchResultsMode, setIsMatchResultsMode] = useState(initialState.isMatchResultsMode);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [showOwnReferrals, setShowOwnReferrals] = useState(false);
-  const [showAllMarketReferrals, setShowAllMarketReferrals] = useState(false);
-  const [isStateRestored, setIsStateRestored] = useState(false);
+  const [showOwnReferrals, setShowOwnReferrals] = useState(initialState.showOwnReferrals);
+  const [showAllMarketReferrals, setShowAllMarketReferrals] = useState(initialState.showAllMarketReferrals);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mutatingShareId, setMutatingShareId] = useState<string | null>(null);
+  const [shareNotesTarget, setShareNotesTarget] = useState<NormalizedAgentMatch | null>(null);
   const [
     mutatingRegistrationDisclosureId,
     setMutatingRegistrationDisclosureId,
@@ -333,13 +344,7 @@ export default function AgentMatchesPage() {
     useState<NormalizedAgentMatch | null>(null);
   const [isRequestUpdating, setIsRequestUpdating] = useState(false);
   const [isUnmatching, setIsUnmatching] = useState(false);
-  // Bumped after mutations like unmatch so the list-fetch effect re-runs
-  // and replaces the local cache with the server's fresh state. Without
-  // this, an unmatch on an "Upcoming (M)" request would locally filter
-  // the request out and the agent would need a hard refresh to see it
-  // again as plain "All Market".
-  const [refetchKey, setRefetchKey] = useState(0);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(initialState.page);
   const [pagination, setPagination] = useState<
     ApiAgentMatchesResponse["pagination"]
   >({
@@ -353,29 +358,12 @@ export default function AgentMatchesPage() {
   const limit = 10;
 
   useEffect(() => {
-    setFilters(readStoredFilters());
-    const {
-      page: storedPage,
-      showOwnReferrals: storedShowOwnReferrals,
-      showAllMarketReferrals: storedShowAllMarketReferrals,
-      isMatchResultsMode: storedIsMatchResultsMode,
-      matchSearchFilters: storedMatchSearchFilters,
-    } = readStoredListState();
-    setPage(storedPage);
-    setShowOwnReferrals(storedShowOwnReferrals);
-    setShowAllMarketReferrals(storedShowAllMarketReferrals);
-    setIsMatchResultsMode(storedIsMatchResultsMode);
-    setMatchSearchFilters(storedMatchSearchFilters);
-    setIsStateRestored(true);
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !isStateRestored) return;
+    if (typeof window === "undefined") return;
     sessionStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(filters));
-  }, [filters, isStateRestored]);
+  }, [filters]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !isStateRestored) return;
+    if (typeof window === "undefined") return;
     sessionStorage.setItem(
       LIST_STATE_STORAGE_KEY,
       JSON.stringify({
@@ -387,7 +375,6 @@ export default function AgentMatchesPage() {
       }),
     );
   }, [
-    isStateRestored,
     isMatchResultsMode,
     matchSearchFilters,
     page,
@@ -396,7 +383,6 @@ export default function AgentMatchesPage() {
   ]);
 
   useEffect(() => {
-    if (!isStateRestored) return;
     const controller = new AbortController();
 
     const fetchRequests = async () => {
@@ -491,10 +477,8 @@ export default function AgentMatchesPage() {
     accessToken,
     filters,
     isMatchResultsMode,
-    isStateRestored,
     matchSearchFilters,
     page,
-    refetchKey,
     showAllMarketReferrals,
   ]);
 
@@ -519,7 +503,7 @@ export default function AgentMatchesPage() {
   ]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !isStateRestored) return;
+    if (typeof window === "undefined") return;
 
     writeStoredAgentListState(NAVIGATION_STORAGE_KEY, {
       page,
@@ -533,7 +517,6 @@ export default function AgentMatchesPage() {
   }, [
     filteredRequests,
     filters,
-    isStateRestored,
     limit,
     page,
     pagination?.totalPages,
@@ -596,9 +579,15 @@ export default function AgentMatchesPage() {
     setIsFilterOpen(true);
   };
 
-  const handleToggleShare = async (request: NormalizedAgentMatch) => {
+  const handleToggleShare = async (request: NormalizedAgentMatch, share?: { notes: string; eventId: string }): Promise<boolean> => {
     const localId = request.id;
     const apiRequestId = request.raw?._id;
+
+    if (!share && request.isPrivateVisibility && (request.raw?.persistedScope ?? request.raw?.scope) === "All Market") {
+      setError(null);
+      setShareNotesTarget(request);
+      return false;
+    }
 
     setError(null);
     setMutatingShareId(localId);
@@ -610,10 +599,11 @@ export default function AgentMatchesPage() {
       if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
       const response = await fetch(
-        `${API_BASE_URL}/pre-market/${apiRequestId}/toggle-share`,
+        `${API_BASE_URL}/pre-market/${apiRequestId}/${share ? "visibility" : "toggle-share"}`,
         {
-          method: "PATCH",
+          method: share ? "PUT" : "PATCH",
           headers,
+          ...(share ? { body: JSON.stringify({ visibility: "SHARED", shareEventId: share.eventId, notes: share.notes }) } : {}),
         },
       );
 
@@ -646,12 +636,15 @@ export default function AgentMatchesPage() {
         cacheAgentMatches(next);
         return next;
       });
+      if (share) setShareNotesTarget(null);
+      return true;
     } catch (err) {
       const message =
         err instanceof Error
           ? err.message
           : "We couldn't update request visibility right now. Please try again.";
       setError(message);
+      return false;
     } finally {
       setMutatingShareId(null);
     }
@@ -906,14 +899,8 @@ export default function AgentMatchesPage() {
         throw new Error(data?.message || "We couldn't unmatch this request.");
       }
 
-      // On a successful unmatch, do NOT locally filter the request out of the
-      // list. An "Upcoming (M)" request would otherwise disappear from the
-      // agent's view (the client's matched-scope filter hides it once the
-      // grant is gone) and only come back after a hard refresh. Instead,
-      // bump refetchKey so the list-fetch effect re-runs and replaces the
-      // local cache with the server's fresh state — the request stays
-      // visible, just under its "All Market" label.
-      setRefetchKey((key) => key + 1);
+      // The request is no longer a match; show it in the All Market list.
+      router.push("/agent/dashboard?view=all-market");
       setUnmatchTarget(null);
     } catch (err) {
       const message =
@@ -978,7 +965,7 @@ export default function AgentMatchesPage() {
                   : "Show only All-Market referrals"
               }
             >
-              <img
+              <Image
                 src={
                   showAllMarketReferrals
                     ? "/icons/all_market_icon_white.svg"
@@ -986,8 +973,9 @@ export default function AgentMatchesPage() {
                 }
                 alt=""
                 aria-hidden="true"
-                width={24}
-                height={56}
+                width={56}
+                height={24}
+                unoptimized
                 className="h-[24px] w-[56px] object-contain"
               />
               All-Market Referrals
@@ -1104,16 +1092,6 @@ export default function AgentMatchesPage() {
                     {filteredRequests.map((req) => {
                       const isCurrentAgentsRequest =
                         isCurrentAgentRegisteredForRequest(req, currentAgentId);
-                      const currentAgentHasMatchedAccess = [
-                        "free",
-                        "paid",
-                        "approved",
-                        "matched",
-                      ].includes(
-                        String(
-                          req.raw?.grantAccessStatus ?? req.raw?.status ?? "",
-                        ).toLowerCase(),
-                      );
                       // Names and unmatch controls depend on the saved match
                       // context. The Scope column in Find Matches intentionally
                       // shows the current request scope instead.
@@ -1615,6 +1593,7 @@ export default function AgentMatchesPage() {
           onConfirm={handleRequestUpdateConfirm}
         />
       ) : null}
+      {shareNotesTarget ? <ShareNotesDialog busy={Boolean(mutatingShareId)} error={error} onCancel={() => setShareNotesTarget(null)} onShare={(notes, eventId) => handleToggleShare(shareNotesTarget, { notes, eventId })} /> : null}
       {unmatchTarget ? (
         <UnmatchRequestDialog
           matchedAgentFullName={unmatchTarget.matchedByAgent?.fullName}

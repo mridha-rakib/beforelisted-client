@@ -1,9 +1,11 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
+import { isValidRegistrationPhone } from "@/lib/registrationPhone";
+import { isValidRenterRegistrationName } from "@/lib/registrationName";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
 
@@ -28,29 +30,28 @@ function SignupPageInner() {
     phoneNumber: "",
     email: "",
   });
-  const [questionnaire, setQuestionnaire] = useState<Questionnaire | null>(
-    null
-  );
   const referralCode = searchParams.get("referralCode") || "";
-
-  useEffect(() => {
-    const rawQuestionnaire = searchParams.get("questionnaire");
-    if (!rawQuestionnaire) {
-      setQuestionnaire(null);
-      return;
-    }
-
+  const rawQuestionnaire = searchParams.get("questionnaire");
+  const questionnaire = useMemo<Questionnaire | null>(() => {
+    if (!rawQuestionnaire) return null;
     try {
-      const parsed = JSON.parse(rawQuestionnaire) as Questionnaire;
-      setQuestionnaire(parsed);
+      return JSON.parse(rawQuestionnaire) as Questionnaire;
     } catch {
-      setQuestionnaire(null);
+      return null;
     }
-  }, [searchParams]);
+  }, [rawQuestionnaire]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setStatusMessage(null);
+    if (!isValidRenterRegistrationName(formData.fullName)) {
+      setStatusMessage({ type: "error", message: "Please enter your first and last name." });
+      return;
+    }
+    if (!isValidRegistrationPhone(formData.phoneNumber)) {
+      setStatusMessage({ type: "error", message: "Please enter a valid phone number." });
+      return;
+    }
     if (!questionnaire) {
       setStatusMessage({
         type: "error",
@@ -165,6 +166,7 @@ function SignupPageInner() {
             />
             <input
               type="tel"
+              required
               placeholder="Phone no"
               value={formData.phoneNumber}
               onChange={(e) =>

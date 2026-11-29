@@ -14,37 +14,27 @@ export default function ConfirmActiveRequestPage() {
   const status = searchParams.get("status");
   const redirectMessage = searchParams.get("message");
   const redirectRenterFullName = searchParams.get("renterFullName");
-  const [state, setState] = useState<ConfirmationState>("loading");
-  const [message, setMessage] = useState("Confirming your request...");
+  const [result, setResult] = useState<{
+    token: string;
+    state: ConfirmationState;
+    message: string;
+  } | null>(null);
+  const state: ConfirmationState = status === "success" ? "success"
+    : status === "error" || !token ? "error"
+    : result?.token === token ? result.state : "loading";
+  const message = status === "success"
+    ? redirectMessage || `Thank you, ${redirectRenterFullName || "there"}. Your request has been confirmed and your search remains active.`
+    : status === "error"
+      ? redirectMessage || "We couldn't confirm your request right now. Please try again."
+      : !token ? "This confirmation link is invalid."
+        : result?.token === token ? result.message : "Confirming your request...";
 
   useEffect(() => {
-    if (status === "success") {
-      setState("success");
-      setMessage(
-        redirectMessage ||
-          `Thank you, ${redirectRenterFullName || "there"}. Your request has been confirmed and your search remains active.`,
-      );
-      return;
-    }
-
-    if (status === "error") {
-      setState("error");
-      setMessage(
-        redirectMessage ||
-          "We couldn't confirm your request right now. Please try again.",
-      );
-      return;
-    }
+    if (status === "success" || status === "error" || !token) return;
 
     const controller = new AbortController();
 
     const confirmRequest = async () => {
-      if (!token) {
-        setState("error");
-        setMessage("This confirmation link is invalid.");
-        return;
-      }
-
       try {
         const response = await fetch(
           `${API_BASE_URL}/pre-market/confirm-active-search?token=${encodeURIComponent(token)}&response=json`,
@@ -68,27 +58,27 @@ export default function ConfirmActiveRequestPage() {
           );
         }
 
-        setState("success");
+        if (controller.signal.aborted) return;
         const renterFullName = data?.data?.renterFullName || "there";
-        setMessage(
-          `Thank you, ${renterFullName}. Your request has been confirmed and your search remains active.`,
-        );
+        setResult({
+          token, state: "success",
+          message: `Thank you, ${renterFullName}. Your request has been confirmed and your search remains active.`,
+        });
       } catch (error) {
         if (controller.signal.aborted) return;
 
-        setState("error");
-        setMessage(
-          error instanceof Error
-            ? error.message
+        setResult({
+          token, state: "error",
+          message: error instanceof Error ? error.message
             : "We couldn't confirm your request right now. Please try again.",
-        );
+        });
       }
     };
 
     void confirmRequest();
 
     return () => controller.abort();
-  }, [redirectMessage, redirectRenterFullName, status, token]);
+  }, [status, token]);
 
   const toneClasses = useMemo(() => {
     if (state === "success") {

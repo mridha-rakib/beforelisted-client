@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import Image from "next/image";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import useEmblaCarousel from "embla-carousel-react";
 import { useSelector } from "react-redux";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Tag, Truck, Wifi } from "lucide-react";
 
 import { CenteredPageSpinner } from "@/components/ui/centered-page-spinner";
 import { RootState } from "@/store/store";
+import { categoryDefaultIcon, safeCategoryIconUrl } from "@/lib/moving-discount-icons";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
 
@@ -16,6 +18,20 @@ interface ApiCategory {
   slug: string;
   order: number;
   isActive: boolean;
+  iconUrl?: string;
+}
+
+function CategoryIcon({ category }: { category: ApiCategory }) {
+  const url = safeCategoryIconUrl(category.iconUrl);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const fallback = categoryDefaultIcon(category.title);
+  const Icon = fallback === "truck" ? Truck : fallback === "wifi" ? Wifi : Tag;
+  if (url && failedUrl !== url) {
+    // Admin-uploaded icons may live on any configured storage host, so they are
+    // rendered unoptimized rather than routed through the image optimizer.
+    return <Image src={url} alt="" aria-hidden="true" width={20} height={20} unoptimized className="h-5 w-5 shrink-0 rounded object-contain" onError={() => setFailedUrl(url)} />;
+  }
+  return <Icon size={20} className="shrink-0" aria-hidden="true" />;
 }
 
 interface ApiItem {
@@ -140,22 +156,23 @@ function CategoryChips({
     dragFree: true,
   });
 
-  const [canScrollPrev, setCanScrollPrev] = useState(false);
-  const [canScrollNext, setCanScrollNext] = useState(false);
-
-  const updateScrollState = useCallback(() => {
-    if (!emblaApi) return;
-    setCanScrollPrev(emblaApi.canScrollPrev());
-    setCanScrollNext(emblaApi.canScrollNext());
+  const subscribeToScroll = useCallback((onChange: () => void) => {
+    if (!emblaApi) return () => {};
+    emblaApi.on("select", onChange);
+    emblaApi.on("reInit", onChange);
+    emblaApi.on("scroll", onChange);
+    return () => {
+      emblaApi.off("select", onChange);
+      emblaApi.off("reInit", onChange);
+      emblaApi.off("scroll", onChange);
+    };
   }, [emblaApi]);
-
-  useEffect(() => {
-    if (!emblaApi) return;
-    updateScrollState();
-    emblaApi.on("select", updateScrollState);
-    emblaApi.on("reInit", updateScrollState);
-    emblaApi.on("scroll", updateScrollState);
-  }, [emblaApi, updateScrollState]);
+  const canScrollPrev = useSyncExternalStore(
+    subscribeToScroll, () => emblaApi?.canScrollPrev() ?? false, () => false,
+  );
+  const canScrollNext = useSyncExternalStore(
+    subscribeToScroll, () => emblaApi?.canScrollNext() ?? false, () => false,
+  );
 
   useEffect(() => {
     if (!emblaApi) return;
@@ -169,10 +186,10 @@ function CategoryChips({
     }
   }, [emblaApi, selectedCategoryId, categories]);
 
-  const chips: { id: string; label: string }[] = useMemo(
+  const chips: { id: string; label: string; category?: ApiCategory }[] = useMemo(
     () => [
       { id: ALL_CATEGORIES_ID, label: "All categories" },
-      ...categories.map((c) => ({ id: c._id, label: c.title })),
+      ...categories.map((c) => ({ id: c._id, label: c.title, category: c })),
     ],
     [categories],
   );
@@ -188,12 +205,13 @@ function CategoryChips({
                 key={chip.id}
                 type="button"
                 onClick={() => onSelect(chip.id)}
-                className={`flex-[0_0_auto] whitespace-nowrap px-4 py-2 rounded-full text-sm font-medium border transition ${
+                className={`inline-flex items-center gap-2 flex-[0_0_auto] whitespace-nowrap px-4 py-2 rounded-full text-sm font-medium border transition ${
                   isSelected
                     ? "bg-blue-600 text-white border-blue-600"
                     : "bg-white text-gray-700 border-gray-200 hover:bg-gray-100"
                 }`}
               >
+                {chip.category && <CategoryIcon category={chip.category} />}
                 {chip.label}
               </button>
             );
@@ -358,8 +376,7 @@ export default function RenterMovingDiscountsPage() {
         if (controller.signal.aborted) return;
         // Surface in console so we can debug, but don't break the page
         if (typeof window !== "undefined") {
-          // eslint-disable-next-line no-console
-          console.warn("Failed to load moving-discounts disclaimer", err);
+              console.warn("Failed to load moving-discounts disclaimer", err);
         }
         if (!controller.signal.aborted) {
           setIsDisclaimerLoading(false);
@@ -470,7 +487,7 @@ export default function RenterMovingDiscountsPage() {
           Moving Discounts
         </h1>
         <p className="text-gray-500 mt-2">
-          Your BeforeListed perks: discount codes to save on your move, use anytime
+          Your BeforeListed perks: discount codes to save on your move.
         </p>
       </div>
 
@@ -533,12 +550,13 @@ export default function RenterMovingDiscountsPage() {
                     <button
                       type="button"
                       onClick={() => handleCategoryClick(category._id)}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-sm font-medium transition ${
+                      className={`w-full flex items-center gap-2 text-left px-3 py-2 rounded-lg text-sm font-medium transition ${
                         isSelected
                           ? "bg-blue-600 text-white"
                           : "text-gray-700 hover:bg-gray-100"
                       }`}
                     >
+                      <CategoryIcon category={category} />
                       {category.title}
                     </button>
                   </li>
