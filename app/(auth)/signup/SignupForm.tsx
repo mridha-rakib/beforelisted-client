@@ -69,6 +69,12 @@ const getApiErrorMessage = (data: unknown, fallback: string): string => {
   return data.message?.trim() || fallback;
 };
 
+// Renter registration is referral-only (agent or admin link), matching the
+// API rule. Without a code the form explains this instead of letting the
+// renter complete it and receive a raw validation error.
+export const RENTER_REFERRAL_REQUIRED_MESSAGE =
+  "Renter sign-up requires a referral link from your agent. Please open the sign-up link your agent sent you.";
+
 export default function SignupForm({ role }: { role: SignupRole }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -122,6 +128,8 @@ export default function SignupForm({ role }: { role: SignupRole }) {
   const isFormIncomplete = isAgent
     ? isAgentFormIncomplete
     : isRenterFormIncomplete;
+  const isMissingRenterReferral =
+    isRenter && !(formData.referralCode.trim() || savedReferralCode);
 
   useEffect(() => {
     if (!isRenter) return;
@@ -230,6 +238,11 @@ export default function SignupForm({ role }: { role: SignupRole }) {
     ) {
       setStatusMessage(null);
       setFieldErrors({ password: RENTER_PASSWORD_TOO_SHORT_MESSAGE });
+      return;
+    }
+
+    if (isMissingRenterReferral) {
+      setStatusMessage({ type: "error", message: RENTER_REFERRAL_REQUIRED_MESSAGE });
       return;
     }
 
@@ -426,6 +439,14 @@ export default function SignupForm({ role }: { role: SignupRole }) {
               Renter
             </span>
           </div>
+          {isMissingRenterReferral && (
+            <p
+              role="status"
+              className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+            >
+              {RENTER_REFERRAL_REQUIRED_MESSAGE}
+            </p>
+          )}
         </div>
       ) : (
         <div className="flex justify-center mb-2">
@@ -620,7 +641,7 @@ export default function SignupForm({ role }: { role: SignupRole }) {
 
         <button
           type="submit"
-          disabled={!agree || loading || isFormIncomplete}
+          disabled={!agree || loading || isFormIncomplete || isMissingRenterReferral}
           className="
             w-full bg-action hover:bg-action-hover text-text-inverted
             font-semibold py-3 sm:py-3.5 rounded-lg transition
