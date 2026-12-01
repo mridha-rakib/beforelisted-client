@@ -36,6 +36,7 @@ import {
 
 import LocationModal from "@/components/LocationModal";
 import SuccessModal from "@/components/SuccessModal";
+import { restoreBuyerPreferences } from "@/lib/buyerPreferences";
 
 const PreferencesDragList = dynamic(
   () => import("@/components/PreferencesDragList"),
@@ -65,6 +66,15 @@ export default function PreMarketListingPage() {
   const [agreementWarning, setAgreementWarning] = useState<string | null>(null);
   const [buyerSpecialistNeeded, setBuyerSpecialistNeeded] = useState(false);
   const [purchaseTimeline, setPurchaseTimeline] = useState("");
+  const [buyerPreferencesLoad, setBuyerPreferencesLoad] = useState<{
+    userId: string | undefined;
+    accessToken: string;
+    attempt: number;
+    status: "ready" | "error";
+  } | null>(null);
+  const [buyerPreferencesLoadAttempt, setBuyerPreferencesLoadAttempt] = useState(0);
+  const buyerPreferencesEdited = useRef(false);
+  const buyerPreferencesOwner = useRef<string | undefined>(undefined);
   const referrerName = useSelector(selectReferrerName);
   const referrer = useSelector(selectReferrer);
 
@@ -93,25 +103,43 @@ export default function PreMarketListingPage() {
   const renterEmail = renter?.email || user?.email || "";
   const renterPhone = renter?.phoneNumber || user?.phone || "";
   const isAdminReferral = renter?.registrationType === "admin_referral";
+  const buyerPreferencesStatus = isAdminReferral
+    ? "ready"
+    : buyerPreferencesLoad
+      && buyerPreferencesLoad.userId === user?._id
+      && buyerPreferencesLoad.accessToken === accessToken
+      && buyerPreferencesLoad.attempt === buyerPreferencesLoadAttempt
+      ? buyerPreferencesLoad.status
+      : "loading";
 
   useEffect(() => {
+    if (buyerPreferencesOwner.current !== user?._id) {
+      buyerPreferencesOwner.current = user?._id;
+      buyerPreferencesEdited.current = false;
+    }
     if (!accessToken || isAdminReferral) return;
+    const load = { userId: user?._id, accessToken, attempt: buyerPreferencesLoadAttempt };
     const controller = new AbortController();
-    fetch(`${API_BASE_URL}/renter/profile`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal: controller.signal,
-    })
-      .then((response) => response.json())
-      .then((data) => {
-        const questionnaire = data?.data?.questionnaire;
-        if (!questionnaire) return;
-        const checked = questionnaire.buyerSpecialistNeeded === true;
-        setBuyerSpecialistNeeded(checked);
-        setPurchaseTimeline(checked ? questionnaire.purchaseTimeline || "" : "");
-      })
-      .catch(() => undefined);
+    const initializeBuyerPreferences = async () => {
+      try {
+        await restoreBuyerPreferences(API_BASE_URL, accessToken, controller.signal, {
+          isEdited: () => buyerPreferencesEdited.current,
+          onRestore: (preferences) => {
+            setBuyerSpecialistNeeded(preferences.buyerSpecialistNeeded);
+            setPurchaseTimeline(preferences.purchaseTimeline);
+          },
+        });
+        if (controller.signal.aborted) return;
+        setBuyerPreferencesLoad({ ...load, status: "ready" });
+      } catch {
+        if (!controller.signal.aborted) {
+          setBuyerPreferencesLoad({ ...load, status: "error" });
+        }
+      }
+    };
+    void initializeBuyerPreferences();
     return () => controller.abort();
-  }, [accessToken, isAdminReferral]);
+  }, [accessToken, isAdminReferral, user?._id, buyerPreferencesLoadAttempt]);
 
   const registrationLink = useMemo(() => {
     const activationLink = referrer?.activationLink?.trim() || "";
@@ -185,6 +213,10 @@ export default function PreMarketListingPage() {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMessage(null);
+    if (!isAdminReferral && buyerPreferencesStatus !== "ready") {
+      setErrorMessage("Please load your saved buying preferences before submitting.");
+      return;
+    }
 
     const nextFieldErrors: Record<string, string> = {};
 
@@ -339,22 +371,6 @@ export default function PreMarketListingPage() {
 
       if (accessToken) {
         headers.Authorization = `Bearer ${accessToken}`;
-      }
-
-      if (!isAdminReferral) {
-        const profileResponse = await fetch(`${API_BASE_URL}/renter/profile`, {
-          method: "PUT",
-          headers,
-          body: JSON.stringify({
-            questionnaire: {
-              buyerSpecialistNeeded,
-              purchaseTimeline: buyerSpecialistNeeded ? purchaseTimeline : "",
-            },
-          }),
-        });
-        if (!profileResponse.ok) {
-          throw new Error("We couldn't save your purchase-interest preferences.");
-        }
       }
 
       const response = await fetch(`${API_BASE_URL}/pre-market/create`, {
@@ -844,11 +860,30 @@ export default function PreMarketListingPage() {
               <p className="mb-2 text-sm font-semibold text-gray-700">
                 Check if you might also be open to buying
               </p>
+              {buyerPreferencesStatus === "loading" && (
+                <p role="status" className="mb-2 text-sm text-gray-600">
+                  Loading your saved buying preferences…
+                </p>
+              )}
+              {buyerPreferencesStatus === "error" && (
+                <div className="mb-2 text-sm text-red-600">
+                  <p role="alert">We couldn&apos;t load your saved buying preferences. Please retry before submitting.</p>
+                  <button
+                    type="button"
+                    onClick={() => setBuyerPreferencesLoadAttempt((attempt) => attempt + 1)}
+                    className="mt-1 underline"
+                  >
+                    Retry loading preferences
+                  </button>
+                </div>
+              )}
               <label className="flex cursor-pointer items-start gap-2 text-sm">
                 <input
                   type="checkbox"
-                  checked={buyerSpecialistNeeded}
+                  checked={buyerPreferencesStatus === "ready" && buyerSpecialistNeeded}
+                  disabled={isSubmitting || buyerPreferencesStatus !== "ready"}
                   onChange={(event) => {
+                    buyerPreferencesEdited.current = true;
                     const checked = event.target.checked;
                     setBuyerSpecialistNeeded(checked);
                     if (!checked) {
@@ -863,14 +898,16 @@ export default function PreMarketListingPage() {
                   }}
                   className="mt-0.5 h-4 w-4 cursor-pointer accent-blue-600"
                 />
-                <span>I would like to know more about upcoming sales service.<br /><span className="text-xs">[separate service, agent will be in touch]</span></span>
+                <span>I would like to know more about <strong>Upcoming Sales</strong> service.<br /><span className="text-xs">[separate service, agent will be in touch]</span></span>
               </label>
-              {buyerSpecialistNeeded ? (
+              {buyerPreferencesStatus === "ready" && buyerSpecialistNeeded ? (
                 <div className="mt-3 w-full max-w-xs">
                   <div className="relative">
                     <select
                       value={purchaseTimeline}
+                      disabled={isSubmitting || buyerPreferencesStatus !== "ready"}
                       onChange={(event) => {
+                        buyerPreferencesEdited.current = true;
                         setPurchaseTimeline(event.target.value);
                         setFieldErrors((prev) => {
                           if (!prev.purchaseTimeline) return prev;
@@ -1112,7 +1149,7 @@ export default function PreMarketListingPage() {
             )}
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || (!isAdminReferral && buyerPreferencesStatus !== "ready")}
               className="flex items-center gap-2 bg-blue-500 text-white text-sm sm:text-base font-medium rounded-lg px-5 py-3 hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Bell size={16} />
@@ -1132,8 +1169,9 @@ export default function PreMarketListingPage() {
       <SuccessModal
         isOpen={isSuccessModalOpen}
         onClose={() => setIsSuccessModalOpen(false)}
-        redirectPath="/renter/saved-requests"
-        buttonLabel="Go to Saved Requests"
+        redirectPath="/renter/moving-discounts"
+        buttonLabel="Go to My Dashboard"
+        showMovingDiscountsMessage
       />
     </section>
   );

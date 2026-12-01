@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useHydrated } from "@/hooks/useHydrated";
 import { useEffect, useMemo, useState } from "react";
 import {
   Eye,
@@ -38,7 +39,14 @@ import {
   sanitizeFilters,
   writeStoredAgentListState,
 } from "../requestNavigation";
-import { isUpcomingScope } from "@/lib/scope";
+import { BROKER_FEE_OPTIONS, BROKER_FEE_REQUIRED_MESSAGE, isBrokerFeeSelectionMissing } from "@/lib/brokerFee";
+import {
+  isRegistrationAcknowledgmentMissing,
+  REGISTRATION_ACKNOWLEDGMENT_REQUIRED_MESSAGE,
+} from "@/lib/registrationAcknowledgment";
+import { isUpcomingScope, scopeAfterMatch } from "@/lib/scope";
+import { disallowOwnerRepresentation } from "@/lib/match-representation";
+import { dashboardScopeDisplay } from "@/lib/dashboard-scope-display";
 
 const FILTERS_STORAGE_KEY = "agent-dashboard-filters";
 const LIST_STATE_STORAGE_KEY = "agent-dashboard-list-state";
@@ -80,7 +88,6 @@ const opportunityDetailsPlaceholder: Record<RepresentationType, string> = {
   owner_representation: `e.g. I have an exclusive coming up that can fit your client. Large one bedroom, West 72nd Street between Broadway and Amsterdam Avenue, dishwasher, high ceilings, $3,800, September 1 start date, elevator and laundry building. Reach out for showing times.`,
 };
 
-const BROKER_FEE_OPTIONS = ["One Month Rent", "9% Annual Rent", "10% Annual Rent", "11% Annual Rent", "12% Annual Rent", "13% Annual Rent", "14% Annual Rent", "15% Annual Rent", "Talk to Renter First"] as const;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -770,6 +777,11 @@ const readStoredListState = () => {
 };
 
 export default function AgentRenterRequestsPage() {
+  const hydrated = useHydrated();
+  return hydrated ? <AgentRenterRequestsPageContent /> : <div className="p-8 text-center">Loading...</div>;
+}
+
+function AgentRenterRequestsPageContent() {
   const router = useRouter();
   const dispatch = useDispatch<AppDispatch>();
   const accessToken = useSelector((state: RootState) => state.auth.accessToken);
@@ -777,15 +789,34 @@ export default function AgentRenterRequestsPage() {
     (state: RootState) => state.auth.user?._id,
   );
   const grantAccessEnabled = useSelector(selectAgentHasGrantAccess);
+  const [initialState] = useState(() => {
+    const isMatchDemoMode = isLocalMatchDemoEnabled();
+    if (new URLSearchParams(window.location.search).get("view") === "all-market") {
+      return {
+        page: 1, showOwnReferrals: false, showAllMarketReferrals: false,
+        matchSearchFilters: null, isMatchResultsMode: false, isFilterOpen: false,
+        filters: getEmptyFilters(), isMatchDemoMode, isLegendOpen: false,
+      };
+    }
+    return {
+      ...readStoredListState(), filters: readStoredFilters(),
+      isMatchDemoMode, isLegendOpen: false,
+      ...(isMatchDemoMode ? {
+        filters: demoMatchFilters, matchSearchFilters: demoMatchFilters,
+        isMatchResultsMode: getDemoParam("results") === "1",
+        isFilterOpen: getDemoParam("openDrawer") === "1",
+        isLegendOpen: getDemoParam("legend") === "1",
+      } : {}),
+    };
+  });
   const [requests, setRequests] = useState<NormalizedAgentRequest[]>([]);
-  const [filters, setFilters] = useState<FilterType>(defaultFilters);
+  const [filters, setFilters] = useState<FilterType>(initialState.filters);
   const [matchSearchFilters, setMatchSearchFilters] =
-    useState<FilterType | null>(null);
-  const [isMatchResultsMode, setIsMatchResultsMode] = useState(false);
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [showOwnReferrals, setShowOwnReferrals] = useState(false);
-  const [showAllMarketReferrals, setShowAllMarketReferrals] = useState(false);
-  const [isStateRestored, setIsStateRestored] = useState(false);
+    useState<FilterType | null>(initialState.matchSearchFilters);
+  const [isMatchResultsMode, setIsMatchResultsMode] = useState(initialState.isMatchResultsMode);
+  const [isFilterOpen, setIsFilterOpen] = useState(initialState.isFilterOpen);
+  const [showOwnReferrals, setShowOwnReferrals] = useState(initialState.showOwnReferrals);
+  const [showAllMarketReferrals, setShowAllMarketReferrals] = useState(initialState.showAllMarketReferrals);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mutatingShareId, setMutatingShareId] = useState<string | null>(null);
@@ -793,9 +824,6 @@ export default function AgentRenterRequestsPage() {
     mutatingRegistrationDisclosureId,
     setMutatingRegistrationDisclosureId,
   ] = useState<string | null>(null);
-  const [mutatingAllMarketOfferId, setMutatingAllMarketOfferId] = useState<
-    string | null
-  >(null);
   const [archiveTarget, setArchiveTarget] =
     useState<NormalizedAgentRequest | null>(null);
   const [archiveReason, setArchiveReason] = useState<ArchiveReason | "">("");
@@ -823,10 +851,12 @@ export default function AgentRenterRequestsPage() {
   >("");
   const [bulkOpportunityDetails, setBulkOpportunityDetails] = useState("");
   const [bulkBrokerFee, setBulkBrokerFee] = useState("");
+  const isBulkBrokerFeeMissing =
+    isBrokerFeeSelectionMissing(bulkBrokerFee);
   const [isBulkConfirmChecked, setIsBulkConfirmChecked] = useState(false);
-  const [isLegendOpen, setIsLegendOpen] = useState(false);
-  const [isMatchDemoMode, setIsMatchDemoMode] = useState(false);
-  const [page, setPage] = useState(1);
+  const [isLegendOpen, setIsLegendOpen] = useState(initialState.isLegendOpen);
+  const isMatchDemoMode = initialState.isMatchDemoMode;
+  const [page, setPage] = useState(initialState.page);
   const [pagination, setPagination] = useState<
     ApiAgentRequestsResponse["pagination"]
   >({
@@ -839,41 +869,12 @@ export default function AgentRenterRequestsPage() {
   const limit = 10;
 
   useEffect(() => {
-    const demoEnabled = isLocalMatchDemoEnabled();
-    setIsMatchDemoMode(demoEnabled);
-    setFilters(readStoredFilters());
-    const {
-      page: storedPage,
-      showOwnReferrals: storedShowOwnReferrals,
-      showAllMarketReferrals: storedShowAllMarketReferrals,
-      isMatchResultsMode: storedIsMatchResultsMode,
-      matchSearchFilters: storedMatchSearchFilters,
-      isFilterOpen: storedIsFilterOpen,
-    } = readStoredListState();
-    setPage(storedPage);
-    setShowOwnReferrals(storedShowOwnReferrals);
-    setShowAllMarketReferrals(storedShowAllMarketReferrals);
-    setMatchSearchFilters(storedMatchSearchFilters);
-    setIsMatchResultsMode(storedIsMatchResultsMode);
-    setIsFilterOpen(storedIsFilterOpen);
-    if (demoEnabled) {
-      const shouldShowResults = getDemoParam("results") === "1";
-      setFilters(demoMatchFilters);
-      setMatchSearchFilters(demoMatchFilters);
-      setIsMatchResultsMode(shouldShowResults);
-      setIsFilterOpen(getDemoParam("openDrawer") === "1");
-      setIsLegendOpen(getDemoParam("legend") === "1");
-    }
-    setIsStateRestored(true);
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || !isStateRestored) return;
+    if (typeof window === "undefined") return;
     sessionStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(filters));
-  }, [filters, isStateRestored]);
+  }, [filters]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !isStateRestored) return;
+    if (typeof window === "undefined") return;
     sessionStorage.setItem(
       LIST_STATE_STORAGE_KEY,
       JSON.stringify({
@@ -888,7 +889,6 @@ export default function AgentRenterRequestsPage() {
   }, [
     isFilterOpen,
     isMatchResultsMode,
-    isStateRestored,
     matchSearchFilters,
     page,
     showAllMarketReferrals,
@@ -902,7 +902,6 @@ export default function AgentRenterRequestsPage() {
   }, [accessToken, dispatch, isMatchDemoMode]);
 
   useEffect(() => {
-    if (!isStateRestored) return;
     const controller = new AbortController();
 
     const fetchRequests = async () => {
@@ -980,6 +979,7 @@ export default function AgentRenterRequestsPage() {
                 signal: controller.signal,
                 body: JSON.stringify({
                   ...buildMatchSearchPayload(matchSearchFilters),
+                  directRenters: showOwnReferrals,
                   page,
                   limit,
                 }),
@@ -1044,11 +1044,11 @@ export default function AgentRenterRequestsPage() {
     filters,
     isMatchResultsMode,
     isMatchDemoMode,
-    isStateRestored,
     matchSearchFilters,
     page,
     refetchKey,
     showAllMarketReferrals,
+    showOwnReferrals,
   ]);
 
   const filteredRequests = useMemo(() => {
@@ -1072,7 +1072,7 @@ export default function AgentRenterRequestsPage() {
   }, [currentAgentId, filters, isMatchResultsMode, requests, showOwnReferrals]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !isStateRestored) return;
+    if (typeof window === "undefined") return;
 
     writeStoredAgentListState(NAVIGATION_STORAGE_KEY, {
       page,
@@ -1091,7 +1091,6 @@ export default function AgentRenterRequestsPage() {
     filters,
     isFilterOpen,
     isMatchResultsMode,
-    isStateRestored,
     limit,
     matchSearchFilters,
     page,
@@ -1165,106 +1164,6 @@ export default function AgentRenterRequestsPage() {
       setError(message);
     } finally {
       setMutatingShareId(null);
-    }
-  };
-
-  /**
-   * Toggles the "All Market Offer" gate for a single request. Only the
-   * registered agent for the renter can call this. Before day 7 both states
-   * are interactive. On/after day 7, turning it On sends the follow-up email
-   * and permanently locks it On without changing scope.
-   */
-  const handleToggleAllMarketOffer = async (
-    request: NormalizedAgentRequest,
-    enabled: boolean,
-  ) => {
-    const localId = request.id;
-    const apiRequestId = request.raw?._id;
-    if (!apiRequestId) return;
-
-    setError(null);
-    setMutatingAllMarketOfferId(localId);
-
-    try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-
-      const response = await fetch(
-        `${API_BASE_URL}/pre-market/${apiRequestId}/all-market-offer`,
-        {
-          method: "PATCH",
-          headers,
-          body: JSON.stringify({ enabled }),
-        },
-      );
-
-      const data = (await response.json().catch(() => ({}))) as {
-        success?: boolean;
-        message?: string;
-        data?: {
-          scope?: string;
-          searchActivity?: {
-            allMarketOfferEnabled?: boolean;
-            upcomingSearchExpansionReminderSentAt?: string | null;
-          };
-        };
-      };
-
-      if (!response.ok || data?.success === false) {
-        throw new Error(
-          data?.message ||
-            "We couldn't update the All Market Offer gate right now. Please try again.",
-        );
-      }
-
-      setRequests((prev) => {
-        const next = prev.map((req) => {
-          if (req.id !== localId) return req;
-
-          const nextEnabled =
-            data?.data?.searchActivity?.allMarketOfferEnabled ?? enabled;
-          const nextReminderSentAt =
-            data?.data?.searchActivity?.upcomingSearchExpansionReminderSentAt ??
-            req.raw?.searchActivity?.upcomingSearchExpansionReminderSentAt ??
-            null;
-          const nextScope =
-            data?.data?.scope ?? req.raw?.scope ?? req.scopeLabel;
-          const nextRawScopeLabel =
-            typeof nextScope === "string" ? nextScope : req.scopeLabel;
-
-          return {
-            ...req,
-            allMarketOfferEnabled: nextEnabled,
-            // This setting never mutates scope; mirror the returned gate and
-            // email-lock fields without waiting for a full refetch.
-            scopeLabel: nextRawScopeLabel,
-            isScopeUpcomingLike:
-              nextScope === "Upcoming" || nextScope === "Upcoming (M)",
-            raw: {
-              ...req.raw,
-              scope: nextScope,
-              allMarketOfferEnabled: nextEnabled,
-              searchActivity: {
-                ...req.raw?.searchActivity,
-                allMarketOfferEnabled: nextEnabled,
-                upcomingSearchExpansionReminderSentAt: nextReminderSentAt,
-              },
-            },
-          };
-        });
-        cacheAgentRequests(next);
-        return next;
-      });
-    } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "We couldn't update the All Market Offer gate right now. Please try again.";
-      setError(message);
-    } finally {
-      setMutatingAllMarketOfferId(null);
     }
   };
 
@@ -1517,13 +1416,15 @@ export default function AgentRenterRequestsPage() {
         throw new Error(data?.message || "We couldn't unmatch this request.");
       }
 
-      // On a successful unmatch, do NOT locally filter the request out of the
-      // list. An "Upcoming (M)" request would otherwise disappear from the
-      // agent's view (the client's matched-scope filter hides it once the
-      // grant is gone) and only come back after a hard refresh. Instead,
-      // bump refetchKey so the list-fetch effect re-runs and replaces the
-      // local cache with the server's fresh state — the request stays
-      // visible, just under its "All Market" label.
+      // All Market rows are excluded from Find Matches. Return to the
+      // unfiltered Requests list so the unmatched request remains visible.
+      setIsMatchResultsMode(false);
+      setMatchSearchFilters(null);
+      setFilters(getEmptyFilters());
+      setShowOwnReferrals(false);
+      setShowAllMarketReferrals(false);
+      setIsFilterOpen(false);
+      setPage(1);
       setRefetchKey((key) => key + 1);
       setUnmatchTarget(null);
     } catch (err) {
@@ -1556,6 +1457,9 @@ export default function AgentRenterRequestsPage() {
     const selectedIds = new Set(selectedRequestIds);
     return requests.filter((request) => selectedIds.has(request.id));
   }, [requests, selectedRequestIds]);
+  const selectedHasAllMarket = selectedRequests.some(
+    (request) => disallowOwnerRepresentation(request.raw?.persistedScope, request.raw?.scope),
+  );
   // For Upcoming / Upcoming (M) requests the match button must stay
   // active even when the agent previously matched — the same agent may
   // know of multiple owners / upcoming opportunities that could help the
@@ -1714,22 +1618,24 @@ export default function AgentRenterRequestsPage() {
       const next = prev.map((request) => {
         if (!matchedIds.has(request.id)) return request;
 
+        const matchedScope = scopeAfterMatch(request.raw.scope ?? request.scopeLabel);
+
         if (representationType === "owner_representation") {
           return {
             ...request,
+            scopeLabel: matchedScope,
             ownerRepresentationSelected: !isPending,
             representation_type: "owner_representation" as const,
             representationSelectedAt,
             raw: {
               ...request.raw,
+              scope: matchedScope,
               ownerRepresentationSelected: !isPending,
               representation_type: "owner_representation" as const,
               representationSelectedAt,
               ...(isPending
                 ? { status: "requested", canRequestAccess: false }
                 : {}),
-              // Keep the visible scope as "All Market" — an owner-rep match
-              // does NOT flip the request to Upcoming (M).
               ...(request.raw.scope === "All Market"
                 ? { visibility: "SHARED" }
                 : {}),
@@ -1739,12 +1645,14 @@ export default function AgentRenterRequestsPage() {
 
         return {
           ...request,
+          scopeLabel: matchedScope,
           alreadyMatchedByAgent: !isPending,
           status: isPending ? "requested" : "matched",
           representation_type: "renter_representation" as const,
           representationSelectedAt,
           raw: {
             ...request.raw,
+            scope: matchedScope,
             alreadyMatchedByAgent: !isPending,
             status: isPending ? "requested" : "matched",
             listingStatus: isPending ? "requested" : "matched",
@@ -1760,8 +1668,19 @@ export default function AgentRenterRequestsPage() {
     });
   };
 
+  const selectedHasMissingAcknowledgment = selectedRequests.some((request) =>
+    isRegistrationAcknowledgmentMissing(
+      isCurrentAgentRegisteredForRequest(request, currentAgentId),
+      request.registrationDisclosureConfirmed,
+    ),
+  );
+
   const handleMatchChecked = () => {
     if (!selectedRequestIds.length) return;
+    if (selectedHasMissingAcknowledgment) {
+      setError(REGISTRATION_ACKNOWLEDGMENT_REQUIRED_MESSAGE);
+      return;
+    }
     setError(null);
     setBulkRepresentationType("");
     setBulkOpportunityDetails("");
@@ -1774,6 +1693,14 @@ export default function AgentRenterRequestsPage() {
     representationType: RepresentationType,
   ) => {
     if (!selectedRequestIds.length || isMatchingChecked) return;
+    if (selectedHasMissingAcknowledgment) {
+      setError(REGISTRATION_ACKNOWLEDGMENT_REQUIRED_MESSAGE);
+      return;
+    }
+    if (isBrokerFeeSelectionMissing(bulkBrokerFee)) {
+      setError(BROKER_FEE_REQUIRED_MESSAGE);
+      return;
+    }
 
     const normalizedOpportunityDetails = bulkOpportunityDetails
       .trim()
@@ -1825,7 +1752,7 @@ export default function AgentRenterRequestsPage() {
             ...(normalizedOpportunityDetails
               ? { opportunityDetails: normalizedOpportunityDetails }
               : {}),
-            ...(representationType === "renter_representation" && bulkBrokerFee
+            ...(bulkBrokerFee
               ? { brokerFee: bulkBrokerFee }
               : {}),
           }),
@@ -1950,7 +1877,7 @@ export default function AgentRenterRequestsPage() {
                   : "Show only All-Market referrals"
               }
             >
-              <img
+              <Image
                 src={
                   showAllMarketReferrals
                     ? "/icons/all_market_icon_white.svg"
@@ -1958,14 +1885,18 @@ export default function AgentRenterRequestsPage() {
                 }
                 alt=""
                 aria-hidden="true"
-                width={24}
-                height={56}
+                width={56}
+                height={24}
+                unoptimized
                 className="h-[24px] w-[56px] object-contain"
               />
               All-Market Referrals
             </button>
             <button
-              onClick={() => setShowOwnReferrals((prev) => !prev)}
+              onClick={() => {
+                setPage(1);
+                setShowOwnReferrals((prev) => !prev);
+              }}
               className={`flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border px-4 py-2 font-medium transition-all duration-200 ease-out hover:-translate-y-0.5 ${
                 showOwnReferrals
                   ? "border-blue-600 bg-blue-600 text-white hover:bg-blue-700 hover:shadow-sm"
@@ -2004,10 +1935,11 @@ export default function AgentRenterRequestsPage() {
         </div>
       </div>
       {error ? (
-        <div className="bg-red-50 text-red-700 border border-red-100 rounded-xl p-4 text-sm">
+        <div role="alert" className="bg-red-50 text-red-700 border border-red-100 rounded-xl p-4 text-sm">
           {error}
         </div>
-      ) : !hasServerResults ? (
+      ) : null}
+      {!hasServerResults ? (
         <div className="bg-white rounded-xl shadow-sm p-6 text-gray-600">
           No renter requests available right now.
         </div>
@@ -2075,11 +2007,6 @@ export default function AgentRenterRequestsPage() {
                         <th className="py-3 px-5 text-left">Borough</th>
                         <th className="py-3 px-5 text-left">Price (Max)</th>
                         <th className="py-3 px-5 text-left">Beds / Baths</th>
-                        {/* All Market Offer column intentionally hidden.
-                        <th className="py-3 px-5 text-left">
-                          All Market Offer
-                        </th>
-                        */}
                         <th className="py-3 px-5 text-left">Status</th>
                         <th className="py-3 px-5 text-center">
                           Registration / Disclosure
@@ -2291,11 +2218,11 @@ export default function AgentRenterRequestsPage() {
                                       req.registeredAgentForView?.fullName,
                                     )}
                                   </span>
-                                  <ScopePill label={req.scopeLabel} />
+                                  <ScopePill label={dashboardScopeDisplay(req, isMatchResultsMode)} />
                                 </>
                               ) : (
                                 <>
-                                  <ScopePill label={req.scopeLabel} />
+                                  <ScopePill label={dashboardScopeDisplay(req, isMatchResultsMode)} />
                                   {shouldShowMatchedAgentName ? (
                                     <span className="self-stretch text-center text-xs font-medium text-blue-600 whitespace-nowrap">
                                       {formatRenterDisplayName(
@@ -2376,103 +2303,6 @@ export default function AgentRenterRequestsPage() {
                           </td>
                           <td className="py-3 px-5">{req.priceMaxLabel}</td>
                           <td className="py-3 px-5">{req.bedsBathsLabel}</td>
-                          {/* All Market Offer column intentionally hidden.
-                          <td className="py-3 px-5">
-                            {(() => {
-                              const isCurrentAgentRegistered =
-                                isCurrentAgentRegisteredForRequest(
-                                  req,
-                                  currentAgentId,
-                                );
-                              const gateValue =
-                                req.allMarketOfferEnabled !== false;
-                              const rawScope =
-                                req.raw?.scope?.trim() ?? req.scopeLabel?.trim();
-                              const isUpcomingM = rawScope === "Upcoming (M)";
-                              const isAllMarket = rawScope === "All Market";
-                              const reminderSentAt =
-                                req.raw?.searchActivity
-                                  ?.upcomingSearchExpansionReminderSentAt;
-                              const isEmailSent = Boolean(reminderSentAt);
-                              // Lock rules per the spec:
-                              //  - Upcoming (M): always locked (off)
-                              //  - All Market: always locked (off)
-                              //  - Upcoming + email already sent: locked in
-                              //    the persisted On position
-                              //  - Upcoming before email: interactive (on/off)
-                              // Match status does not affect the lock.
-                              const isLocked =
-                                !isCurrentAgentRegistered
-                                || isUpcomingM
-                                || isAllMarket
-                                || isEmailSent;
-                              const isMutating =
-                                mutatingAllMarketOfferId === req.id;
-                              const isDisabled = isLocked || isMutating;
-                              // Force Off only for scopes that have shifted
-                              // away from plain Upcoming. An emailed Upcoming
-                              // request remains visibly On and locked.
-                              const displayGate =
-                                isUpcomingM || isAllMarket
-                                  ? false
-                                  : isEmailSent
-                                    ? true
-                                    : gateValue;
-                              return (
-                                <div
-                                  className="inline-flex items-center gap-2"
-                                  data-testid={`all-market-offer-cell-${req.id}`}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (isDisabled) return;
-                                      void handleToggleAllMarketOffer(
-                                        req,
-                                        !displayGate,
-                                      );
-                                    }}
-                                    disabled={isDisabled}
-                                    className="inline-flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
-                                    aria-label={`Toggle All Market Offer for ${req.requestName}`}
-                                  >
-                                    <span
-                                      className={`text-xs font-medium ${
-                                        displayGate ? "text-gray-400" : "text-gray-700"
-                                      }`}
-                                    >
-                                      Off
-                                    </span>
-                                    <span
-                                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
-                                        displayGate ? "bg-blue-400" : "bg-gray-300"
-                                      }`}
-                                    >
-                                      <span
-                                        className={`inline-block h-5 w-5 transform rounded-full bg-white transition ${
-                                          displayGate ? "translate-x-5" : "translate-x-1"
-                                        }`}
-                                      />
-                                    </span>
-                                    <span
-                                      className={`text-xs font-medium ${
-                                        displayGate ? "text-emerald-700" : "text-gray-400"
-                                      }`}
-                                    >
-                                      On
-                                    </span>
-                                  </button>
-                                  {isLocked ? (
-                                    <Lock
-                                      className="h-4 w-4 text-gray-500"
-                                      aria-hidden="true"
-                                    />
-                                  ) : null}
-                                </div>
-                              );
-                            })()}
-                          </td>
-                          */}
                           <td className="py-3 px-5">
                             {(() => {
                               const normalizedBackendStatus = req.status
@@ -2838,6 +2668,7 @@ export default function AgentRenterRequestsPage() {
                   type="radio"
                   name="bulk-representation-type"
                   value="owner_representation"
+                  disabled={selectedHasAllMarket}
                   checked={bulkRepresentationType === "owner_representation"}
                   onChange={() => {
                     setBulkRepresentationType("owner_representation");
@@ -2906,7 +2737,7 @@ export default function AgentRenterRequestsPage() {
                 ) : null}
               </div>
             ) : null}
-            {bulkRepresentationType === "renter_representation" ? (
+            {bulkRepresentationType ? (
               <label className="mt-4 block text-sm font-semibold text-gray-800">
                 Broker Fee
                 <select value={bulkBrokerFee} onChange={(event) => setBulkBrokerFee(event.target.value)} className="mt-2 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-normal text-gray-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
@@ -2929,6 +2760,7 @@ export default function AgentRenterRequestsPage() {
                 onClick={() => {
                   if (
                     !bulkRepresentationType ||
+                    isBulkBrokerFeeMissing ||
                     hasRiskyBulkOpportunityDetails
                   ) {
                     return;
@@ -2945,6 +2777,7 @@ export default function AgentRenterRequestsPage() {
                 }}
                 disabled={
                   !bulkRepresentationType ||
+                  isBulkBrokerFeeMissing ||
                   hasRiskyBulkOpportunityDetails ||
                   isMatchingChecked
                 }
@@ -3093,13 +2926,14 @@ export default function AgentRenterRequestsPage() {
               <button
                 type="button"
                 onClick={() => {
-                  if (!isBulkConfirmChecked || hasRiskyBulkOpportunityDetails) {
+                  if (!isBulkConfirmChecked || !bulkBrokerFee.trim() || hasRiskyBulkOpportunityDetails) {
                     return;
                   }
                   handleSubmitBulkMatch("renter_representation");
                 }}
                 disabled={
                   !isBulkConfirmChecked ||
+                  !bulkBrokerFee.trim() ||
                   hasRiskyBulkOpportunityDetails ||
                   isMatchingChecked
                 }

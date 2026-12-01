@@ -27,9 +27,10 @@ const suspiciousPatterns = [
   /\bexec(?:Sync)?\s*\(/i,
   /\bglobal\s*\[[^\]]+\]\s*=/i,
   /\bETH_RPC_URL\b/i,
+  /\bfromCharCode\s*\(/i,
 ];
 
-for (const file of ["postcss.config.mjs", "eslint.config.mjs"]) {
+for (const file of ["postcss.config.mjs", "eslint.config.mjs", "init"]) {
   const fullPath = resolve(root, file);
   if (!existsSync(fullPath)) continue;
 
@@ -39,6 +40,13 @@ for (const file of ["postcss.config.mjs", "eslint.config.mjs"]) {
   }
   if (suspiciousPatterns.some((pattern) => pattern.test(content))) {
     failures.push(`${file} contains prohibited executable or obfuscated content.`);
+  }
+}
+
+const packageJson = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"));
+for (const [name, command] of Object.entries(packageJson.scripts ?? {})) {
+  if (typeof command === "string" && /(?:^|[;&|]\s*)node\s+(?:\.\/)?(?:init(?:\.js)?|api\.js)\b/i.test(command)) {
+    failures.push(`package.json script "${name}" contains a prohibited bootstrap hook.`);
   }
 }
 

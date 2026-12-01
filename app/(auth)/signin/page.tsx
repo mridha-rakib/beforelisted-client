@@ -20,6 +20,8 @@ import { fetchAgentProfile } from "@/store/slices/agentProfileSlice";
 import type { AppDispatch } from "@/store/store";
 import Link from "next/link";
 import { getSavedReferralCode, saveReferralCode } from "@/lib/referralCode";
+import { useReferralCode } from "@/hooks/useReferralCode";
+import { useHydrated } from "@/hooks/useHydrated";
 import {
   AGENT_DASHBOARD_PATH,
   RENTER_DASHBOARD_PATH,
@@ -62,13 +64,11 @@ function SigninPageContent() {
   const sessionReady = useSelector(selectSessionReady);
   const auth = useSelector(selectAuth);
   const accessToken = useSelector(selectAccessToken);
-  const [hasMounted, setHasMounted] = useState(false);
+  const hasMounted = useHydrated();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [savedReferralCode, setSavedReferralCode] = useState<string | null>(
-    null,
-  );
+  const savedReferralCode = useReferralCode(referralFromUrl);
   const [statusMessage, setStatusMessage] = useState<{
     type: "success" | "error";
     message: string;
@@ -77,10 +77,6 @@ function SigninPageContent() {
   const [isContinueLoading, setIsContinueLoading] = useState(false);
   const [defaultReferralAgent, setDefaultReferralAgent] =
     useState<DefaultReferralAgent | null>(null);
-
-  useEffect(() => {
-    setHasMounted(true);
-  }, []);
 
   const getRedirectDestination = useCallback(
     (forcedDestination?: string) => {
@@ -159,13 +155,6 @@ function SigninPageContent() {
     router,
     sessionReady,
   ]);
-
-  useEffect(() => {
-    const nextSaved = referralFromUrl
-      ? saveReferralCode(referralFromUrl)
-      : getSavedReferralCode();
-    setSavedReferralCode(nextSaved);
-  }, [referralFromUrl]);
 
   if (!hasMounted || !sessionReady || isAuthed) {
     return (

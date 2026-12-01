@@ -1,29 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { loadNotifications, type NotificationItem } from "@/lib/notifications";
 import { useSelector } from "react-redux";
 import { Bell, CreditCard, Handshake, Home, Trash2 } from "lucide-react";
 import type { RootState } from "@/store/store";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
-
-type NotificationType =
-  | "info"
-  | "success"
-  | "warning"
-  | "error"
-  | "match"
-  | "payment";
-
-interface NotificationItem {
-  _id: string;
-  title: string;
-  message: string;
-  type?: NotificationType;
-  actionUrl?: string;
-  isRead?: boolean;
-  createdAt?: string;
-}
 
 const extractQuotedName = (message: string) => {
   const match = message.match(/"([^"]+)"/);
@@ -117,6 +100,10 @@ const formatNotificationMessage = (notification: NotificationItem) => {
 
 export default function NotificationsPage() {
   const accessToken = useSelector((state: RootState) => state.auth.accessToken);
+  return <NotificationsContent key={accessToken ?? "anonymous"} accessToken={accessToken} />;
+}
+
+function NotificationsContent({ accessToken }: { accessToken: string | null }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -134,61 +121,25 @@ export default function NotificationsPage() {
     []
   );
 
-  const fetchUnreadCount = useCallback(async () => {
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-
-    const response = await fetch(`${API_BASE_URL}/notifications/unread-count`, {
-      method: "GET",
-      headers,
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || data?.success === false) {
-      throw new Error(
-        data?.message || "We couldn't load your unread notifications."
-      );
-    }
-    setUnreadCount(Number(data?.data?.unreadCount || 0));
-  }, [accessToken]);
-
-  const fetchNotifications = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-
-      const response = await fetch(`${API_BASE_URL}/notifications/user`, {
-        method: "GET",
-        headers,
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || data?.success === false) {
-        throw new Error(
-          data?.message || "We couldn't load your notifications."
-        );
-      }
-      setNotifications(data?.data?.notifications || []);
-      await fetchUnreadCount();
-    } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "We couldn't load your notifications.";
-      setError(message);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [accessToken, fetchUnreadCount]);
-
   useEffect(() => {
-    fetchNotifications();
-  }, [fetchNotifications]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    void loadNotifications(accessToken, signal)
+      .then((data) => {
+        if (signal.aborted) return;
+        setNotifications(data.notifications);
+        setUnreadCount(data.unreadCount);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (signal.aborted) return;
+        setError(err instanceof Error ? err.message : "We couldn't load your notifications.");
+      })
+      .finally(() => {
+        if (!signal.aborted) setIsLoading(false);
+      });
+    return () => controller.abort();
+  }, [accessToken]);
 
   const markNotificationRead = async (notification: NotificationItem) => {
     // if (notification.isRead) {

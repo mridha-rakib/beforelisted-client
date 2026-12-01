@@ -5,14 +5,20 @@
   "license": "UNLICENSED",
   "packageManager": "pnpm@9.15.0",
   "scripts": {
-    "dev": "node init && WATCHPACK_POLLING=true next dev --webpack --hostname 127.0.0.1",
-    "dev:webpack": "node init && WATCHPACK_POLLING=true next dev --webpack --hostname 127.0.0.1",
-    "dev:3030": "node init && WATCHPACK_POLLING=true next dev --webpack --hostname 127.0.0.1 --port 3030",
-    "build": "node init && npm run security:check && next build --webpack",
-    "start": "node init && next start --hostname 127.0.0.1 --port 3030",
+    "dev": "WATCHPACK_POLLING=true next dev --webpack --hostname 127.0.0.1",
+    "dev:webpack": "WATCHPACK_POLLING=true next dev --webpack --hostname 127.0.0.1",
+    "dev:3030": "WATCHPACK_POLLING=true next dev --webpack --hostname 127.0.0.1 --port 3030",
+    "build": "npm run security:check && next build --webpack",
+    "start": "next start --hostname 127.0.0.1 --port 3030",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "security:check": "node scripts/security-check.mjs"
+    "test:buyer-preferences": "tsx --test test/buyer-preferences.test.ts",
+    "test:matched-scope": "tsx --test test/matched-request-scope.test.ts",
+    "test:registration-acknowledgment": "tsx --test test/registration-acknowledgment.test.ts",
+    "test:notifications": "tsx --test test/notifications.test.ts",
+    "test:broker-fee": "tsx --test test/broker-fee.test.ts",
+    "security:check": "node scripts/security-check.mjs",
+    "test:components": "vitest run --config vitest.components.config.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -23,7 +29,7 @@
     "embla-carousel-react": "^8.6.0",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.553.0",
-    "next": "16.4.2",
+    "next": "16.4.5",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-icons": "^5.7.0",
@@ -33,6 +39,8 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",
+    "@testing-library/dom": "10.4.1",
+    "@testing-library/react": "16.3.0",
     "@types/geojson": "^7946.0.16",
     "@types/leaflet": "^1.9.22",
     "@types/node": "^20.19.43",
@@ -40,12 +48,20 @@
     "@types/react-dom": "^19.3.0",
     "baseline-browser-mapping": "^2.11.29",
     "eslint": "^9.39.5",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.4.5",
+    "jsdom": "26.1.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "4.1.12"
   },
   "workspaces": [
     "."
-  ]
+  ],
+  "pnpm": {
+    "overrides": {
+      "rollup": "npm:@rollup/wasm-node@4.68.9",
+      "minimatch@>=7 <11.0.1": "11.0.1"
+    }
+  }
 }

@@ -25,7 +25,13 @@ import {
 } from "../utils";
 import { selectAgentHasGrantAccess } from "@/store/slices/authSlice";
 import { fetchAgentProfile } from "@/store/slices/agentProfileSlice";
-import { isUpcomingScope } from "@/lib/scope";
+import { BROKER_FEE_OPTIONS, BROKER_FEE_REQUIRED_MESSAGE, isBrokerFeeSelectionMissing } from "@/lib/brokerFee";
+import {
+  isRegistrationAcknowledgmentMissing,
+  REGISTRATION_ACKNOWLEDGMENT_REQUIRED_MESSAGE,
+} from "@/lib/registrationAcknowledgment";
+import { isUpcomingScope, scopeAfterMatch } from "@/lib/scope";
+import { disallowOwnerRepresentation } from "@/lib/match-representation";
 import {
   buildMatchSearchPayload,
   getAgentRequestHref,
@@ -83,7 +89,6 @@ const opportunityDetailsPlaceholder: Record<RepresentationType, string> = {
   owner_representation: `e.g. I have an exclusive coming up that can fit your client. Large one bedroom, West 72nd Street between Broadway and Amsterdam Avenue, dishwasher, high ceilings, $3,800, September 1 start date, elevator and laundry building. Reach out for showing times.`,
 };
 
-const BROKER_FEE_OPTIONS = ["One Month Rent", "9% Annual Rent", "10% Annual Rent", "11% Annual Rent", "12% Annual Rent", "13% Annual Rent", "14% Annual Rent", "15% Annual Rent", "Talk to Renter First"] as const;
 
 const unitFeatureLabels: Record<string, string> = {
   laundryInUnit: "Laundry in unit",
@@ -153,6 +158,8 @@ export default function AgentRenterRequestDetailsPage() {
   >("");
   const [opportunityDetails, setOpportunityDetails] = useState("");
   const [brokerFee, setBrokerFee] = useState("");
+  const isBrokerFeeMissing =
+    isBrokerFeeSelectionMissing(brokerFee);
   const [navigationTargets, setNavigationTargets] = useState<{
     previousHref: string | null;
     nextHref: string | null;
@@ -499,12 +506,10 @@ export default function AgentRenterRequestDetailsPage() {
     bedrooms,
     guarantorList,
     locations,
-    movingDateRange?.earliest,
-    movingDateRange?.latest,
+    movingDateRange,
     petPolicyList,
     preferences,
-    priceRange?.max,
-    priceRange?.min,
+    priceRange,
     unitFeaturesList,
     bathrooms,
   ]);
@@ -548,6 +553,10 @@ export default function AgentRenterRequestDetailsPage() {
     request?.raw,
     currentUserId ?? null,
   );
+  const isAcknowledgmentMissing = isRegistrationAcknowledgmentMissing(
+    isRegisteredAgentForRequest,
+    request?.registrationDisclosureConfirmed,
+  );
   const ownerRepresentationMatches = isRegisteredAgentForRequest
     ? (request?.raw?.ownerRepresentationMatches ?? [])
     : [];
@@ -556,6 +565,10 @@ export default function AgentRenterRequestDetailsPage() {
     (request?.raw?.status === "Available" || "available");
   const listingStatus = request?.raw?.listingStatus || "";
   const isUpcomingRequest = isUpcomingScope(
+    request?.raw?.scope ?? request?.scopeLabel,
+  );
+  const isOwnerRepresentationDisabled = disallowOwnerRepresentation(
+    request?.raw?.persistedScope,
     request?.raw?.scope ?? request?.scopeLabel,
   );
   const isListingMatched = listingStatus.toLowerCase() === "matched";
@@ -624,7 +637,15 @@ export default function AgentRenterRequestDetailsPage() {
     selectedBrokerFee: string = "",
   ) => {
     if (!requestId || isDisabled || isSubmitting) return;
+    if (isAcknowledgmentMissing) {
+      setStatusMessage({ type: "error", message: REGISTRATION_ACKNOWLEDGMENT_REQUIRED_MESSAGE });
+      return;
+    }
     setStatusMessage(null);
+    if (isBrokerFeeSelectionMissing(selectedBrokerFee)) {
+      setStatusMessage({ type: "error", message: BROKER_FEE_REQUIRED_MESSAGE });
+      return;
+    }
     const normalizedOpportunityDetails = details
       .trim()
       .slice(0, OPPORTUNITY_DETAILS_MAX_LENGTH);
@@ -655,7 +676,7 @@ export default function AgentRenterRequestDetailsPage() {
                 ...(normalizedOpportunityDetails
                   ? { opportunityDetails: normalizedOpportunityDetails }
                   : {}),
-              ...(representationType === "renter_representation" && selectedBrokerFee
+              ...(selectedBrokerFee
                 ? { brokerFee: selectedBrokerFee }
                 : {}),
             }),
@@ -690,6 +711,7 @@ export default function AgentRenterRequestDetailsPage() {
           prev
             ? {
                 ...prev,
+                scopeLabel: scopeAfterMatch(prev.raw.scope ?? prev.scopeLabel),
                 ownerRepresentationSelected:
                   representationType === "owner_representation"
                     ? true
@@ -704,6 +726,7 @@ export default function AgentRenterRequestDetailsPage() {
                     : prev.representationSelectedAt,
                 raw: {
                   ...prev.raw,
+                  scope: scopeAfterMatch(prev.raw.scope ?? prev.scopeLabel),
                   ...(representationType === "owner_representation"
                     ? {
                         ownerRepresentationSelected: true,
@@ -759,7 +782,7 @@ export default function AgentRenterRequestDetailsPage() {
               ...(normalizedOpportunityDetails
                 ? { opportunityDetails: normalizedOpportunityDetails }
                 : {}),
-              ...(representationType === "renter_representation" && selectedBrokerFee
+              ...(selectedBrokerFee
                 ? { brokerFee: selectedBrokerFee }
                 : {}),
             }),
@@ -792,12 +815,14 @@ export default function AgentRenterRequestDetailsPage() {
           prev
             ? {
                 ...prev,
+                scopeLabel: scopeAfterMatch(prev.raw.scope ?? prev.scopeLabel),
                 ownerRepresentationSelected:
                   representationType === "owner_representation"
                     ? true
                     : prev.ownerRepresentationSelected,
                 raw: {
                   ...prev.raw,
+                  scope: scopeAfterMatch(prev.raw.scope ?? prev.scopeLabel),
                   canRequestAccess: false,
                   status: "requested",
                   representation_type: representationType,
@@ -1263,7 +1288,11 @@ export default function AgentRenterRequestDetailsPage() {
                     ) {
                       return;
                     }
-                    if (canAddOwnerOpportunity) {
+                    if (isAcknowledgmentMissing) {
+                      setStatusMessage({ type: "error", message: REGISTRATION_ACKNOWLEDGMENT_REQUIRED_MESSAGE });
+                      return;
+                    }
+                    if (canAddOwnerOpportunity && !isOwnerRepresentationDisabled) {
                       setSelectedRepresentationType("owner_representation");
                     } else if (canAddAdditionalOpportunity) {
                       setSelectedRepresentationType("renter_representation");
@@ -1424,6 +1453,7 @@ export default function AgentRenterRequestDetailsPage() {
                   type="radio"
                   name="representation-type"
                   value="owner_representation"
+                  disabled={isOwnerRepresentationDisabled}
                   checked={
                     selectedRepresentationType === "owner_representation"
                   }
@@ -1499,7 +1529,7 @@ export default function AgentRenterRequestDetailsPage() {
                 ) : null}
               </div>
             ) : null}
-            {selectedRepresentationType === "renter_representation" ? (
+            {selectedRepresentationType ? (
               <label className="mt-4 block text-sm font-semibold text-gray-800">
                 Broker Fee
                 <select value={brokerFee} onChange={(event) => setBrokerFee(event.target.value)} className="mt-2 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-normal text-gray-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
@@ -1526,6 +1556,7 @@ export default function AgentRenterRequestDetailsPage() {
                 onClick={() => {
                   if (
                     !selectedRepresentationType ||
+                    isBrokerFeeMissing ||
                     hasRiskyOpportunityDetails
                   ) {
                     return;
@@ -1537,6 +1568,7 @@ export default function AgentRenterRequestDetailsPage() {
                       "owner_representation",
                       opportunityDetails,
                       canAddOwnerOpportunity,
+                      brokerFee,
                     );
                     return;
                   }
@@ -1546,6 +1578,7 @@ export default function AgentRenterRequestDetailsPage() {
                 }}
                 disabled={
                   !selectedRepresentationType ||
+                  isBrokerFeeMissing ||
                   hasRiskyOpportunityDetails ||
                   isSubmitting
                 }
@@ -1641,7 +1674,7 @@ export default function AgentRenterRequestDetailsPage() {
               <button
                 type="button"
                 onClick={() => {
-                  if (!isConfirmChecked || hasRiskyOpportunityDetails) return;
+                  if (!isConfirmChecked || !brokerFee.trim() || hasRiskyOpportunityDetails) return;
                   setIsConfirmOpen(false);
                   handleMatchRequest(
                     "renter_representation",
@@ -1652,6 +1685,7 @@ export default function AgentRenterRequestDetailsPage() {
                 }}
                 disabled={
                   !isConfirmChecked ||
+                  !brokerFee.trim() ||
                   hasRiskyOpportunityDetails ||
                   isSubmitting
                 }
