@@ -20,7 +20,6 @@ import ArchiveRequestDialog, {
   type ArchiveReason,
 } from "@/components/agent/ArchiveRequestDialog";
 import OpportunityDetailsTextarea from "@/components/agent/OpportunityDetailsTextarea";
-import ShareNotesDialog from "@/components/agent/ShareNotesDialog";
 import RequestUpdateDialog from "@/components/agent/RequestUpdateDialog";
 import UnmatchRequestDialog from "@/components/agent/UnmatchRequestDialog";
 import FilterModal, { type FilterType } from "@/components/modals/FilterModals";
@@ -821,7 +820,6 @@ function AgentRenterRequestsPageContent() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [mutatingShareId, setMutatingShareId] = useState<string | null>(null);
-  const [shareNotesTarget, setShareNotesTarget] = useState<NormalizedAgentRequest | null>(null);
   const [
     mutatingRegistrationDisclosureId,
     setMutatingRegistrationDisclosureId,
@@ -1108,15 +1106,9 @@ function AgentRenterRequestsPageContent() {
     );
   };
 
-  const handleToggleShare = async (request: NormalizedAgentRequest, share?: { notes: string; eventId: string }): Promise<boolean> => {
+  const handleToggleShare = async (request: NormalizedAgentRequest) => {
     const localId = request.id;
     const apiRequestId = request.raw?._id;
-
-    if (!share && request.isPrivateVisibility && (request.raw?.persistedScope ?? request.raw?.scope) === "All Market") {
-      setError(null);
-      setShareNotesTarget(request);
-      return false;
-    }
 
     setError(null);
     setMutatingShareId(localId);
@@ -1128,11 +1120,10 @@ function AgentRenterRequestsPageContent() {
       if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
       const response = await fetch(
-        `${API_BASE_URL}/pre-market/${apiRequestId}/${share ? "visibility" : "toggle-share"}`,
+        `${API_BASE_URL}/pre-market/${apiRequestId}/toggle-share`,
         {
-          method: share ? "PUT" : "PATCH",
+          method: "PATCH",
           headers,
-          ...(share ? { body: JSON.stringify({ visibility: "SHARED", shareEventId: share.eventId, notes: share.notes }) } : {}),
         },
       );
 
@@ -1165,15 +1156,12 @@ function AgentRenterRequestsPageContent() {
         cacheAgentRequests(next);
         return next;
       });
-      if (share) setShareNotesTarget(null);
-      return true;
     } catch (err) {
       const message =
         err instanceof Error
           ? err.message
           : "We couldn't update request visibility right now. Please try again.";
       setError(message);
-      return false;
     } finally {
       setMutatingShareId(null);
     }
@@ -2977,7 +2965,6 @@ function AgentRenterRequestsPageContent() {
           onConfirm={handleRequestUpdateConfirm}
         />
       ) : null}
-      {shareNotesTarget ? <ShareNotesDialog busy={Boolean(mutatingShareId)} error={error} onCancel={() => setShareNotesTarget(null)} onShare={(notes, eventId) => handleToggleShare(shareNotesTarget, { notes, eventId })} /> : null}
       {unmatchTarget ? (
         <UnmatchRequestDialog
           matchedAgentFullName={unmatchTarget.matchedByAgent?.fullName}

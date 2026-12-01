@@ -14,7 +14,8 @@ test("request submission retains Buyer Interest and confirmation dialog", () => 
   assert.ok(source.includes("<strong>Upcoming Sales</strong>"));
 });
 
-test("dashboard retains direct renter search and All Market notes", () => {
+test("dashboard retains direct renter search and owner-representation rule without All Market notes", () => {
   const source = readFileSync("app/agent/dashboard/page.tsx", "utf8");
-  for (const text of ["directRenters: showOwnReferrals", "ShareNotesDialog", "shareEventId", "disallowOwnerRepresentation"]) assert.ok(source.includes(text));
+  for (const text of ["directRenters: showOwnReferrals", "disallowOwnerRepresentation"]) assert.ok(source.includes(text));
+  for (const text of ["ShareNotesDialog", "shareEventId"]) assert.ok(!source.includes(text));
 });
